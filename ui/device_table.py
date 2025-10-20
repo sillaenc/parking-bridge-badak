@@ -272,3 +272,4 @@ class DeviceTableWidget(QTableWidget):
         """선택 해제"""
         self.clearSelection()
 
+

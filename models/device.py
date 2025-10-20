@@ -263,3 +263,4 @@ class Device:
             enabled=data.get('enabled', True),
         )
 
+

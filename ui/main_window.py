@@ -498,3 +498,4 @@ class MainWindow(QMainWindow):
         self.comm_worker.stop()
         event.accept()
 
+

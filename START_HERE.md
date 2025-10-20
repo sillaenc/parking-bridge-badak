@@ -88,3 +88,4 @@ python rs485_gate_ui.py
 - 문서: `README_UI.md`
 - 예시 파일: `resources/device_list_example.csv`
 
+

@@ -88,6 +88,26 @@ python rs485_gate_ui.py
 
 ---
 
+## 📦 앱 배포
+
+### macOS 앱 빌드
+
+독립 실행형 .app 파일을 만들 수 있습니다:
+
+```bash
+./build_app.sh
+```
+
+빌드된 앱은 `dist/RS485 Gate Control.app`에 생성됩니다.
+
+> 📖 **상세 가이드**: [DEPLOYMENT.md](./DEPLOYMENT.md) 참조
+> - 정식 코드 서명 (Developer ID Application: Byeon Jae-Seong)
+> - 공증(notarization) 절차
+> - DMG 이미지 생성
+> - 배포 옵션
+
+---
+
 ## 📖 주요 기능
 
 ### 1. 장치 모니터링 📊

@@ -6,3 +6,4 @@ from .serial_comm import SerialCommWorker
 
 __all__ = ['DeviceManager', 'SerialCommWorker']
 
+

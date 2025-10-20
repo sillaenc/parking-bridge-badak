@@ -242,3 +242,4 @@ class SerialCommWorker(QThread):
             self.log_message.emit("ERROR", f"[{addr8}] 명령 전송 오류: {e}")
             return False
 
+
