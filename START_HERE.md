@@ -16,8 +16,18 @@ pip install -r requirements.txt
 
 ## 2단계: 프로그램 실행 ▶️
 
+**중요**: `parking_lock_system` 폴더에서 실행해야 합니다!
+
 ```bash
-python rs485_gate_ui.py
+cd parking_lock_system
+python3 rs485_gate_ui.py
+```
+
+또는 절대 경로:
+
+```bash
+cd /Users/bjs/Desktop/project/badak_chadan/parking_lock_system
+python3 rs485_gate_ui.py
 ```
 
 ## 3단계: 시작 설정 📋
