@@ -52,6 +52,7 @@ class MainWindow(QMainWindow):
         self.comm_worker.error_occurred.connect(self._on_error_occurred)
         self.comm_worker.connection_changed.connect(self._on_connection_changed)
         self.comm_worker.log_message.connect(self._on_log_message)
+        self.comm_worker.command_completed.connect(self._on_command_completed)
         
         # 선택된 장치
         self.selected_addrs: List[str] = []
@@ -395,11 +396,34 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, '장치 미선택', '제어할 장치를 선택하세요.')
                 return
         
-        # 명령 실행
-        for addr in target_addrs:
-            self.comm_worker.send_command(addr, command)
+        # 즉각적인 UI 피드백: 제어 패널 비활성화 + 상태 표시
+        self.control_panel.set_enabled(False)
         
-        self._append_log("INFO", f"{len(target_addrs)}개 장치에 '{command}' 명령 전송")
+        # 전체 장치인 경우 배치 전송, 그 외는 개별 전송
+        if target == 'all':
+            self.statusBar().showMessage(f"🔄 {len(target_addrs)}개 장치에 동시 전송 중...", 5000)
+            # 배치 명령 (RX 대기 없이 TX만 빠르게 전송)
+            self.comm_worker.send_command_batch(target_addrs, command)
+            self._append_log("INFO", f"{len(target_addrs)}개 장치에 '{command}' 배치 명령 전송")
+        else:
+            self.statusBar().showMessage(f"🔄 {len(target_addrs)}개 장치에 명령 전송 중...", 5000)
+            # 개별 명령 (RX 대기하며 순차 전송)
+            for addr in target_addrs:
+                self.comm_worker.send_command(addr, command)
+            self._append_log("INFO", f"{len(target_addrs)}개 장치에 '{command}' 명령 큐에 추가됨")
+        
+        # 제어 패널은 명령 완료 후 다시 활성화됨
+    
+    def _on_command_completed(self, addr8: str, cmd_name: str, success: bool):
+        """명령 실행 완료 핸들러"""
+        if success:
+            self._append_log("INFO", f"[{addr8}] {cmd_name} 명령 완료 ✅")
+        else:
+            self._append_log("ERROR", f"[{addr8}] {cmd_name} 명령 실패 ❌")
+        
+        # 제어 패널 다시 활성화
+        self.control_panel.set_enabled(True)
+        self.statusBar().showMessage("준비", 2000)
     
     def _on_add_device(self):
         """장치 추가 (간단한 다이얼로그)"""
