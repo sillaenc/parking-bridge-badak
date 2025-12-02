@@ -103,34 +103,14 @@ python -m uvicorn app.main:app --reload --port 8001
 deactivate
 ```
 
-## 📚 API 엔드포인트
+## 📂 주요 설정 파일
 
-### 장치 관리
-
-- `GET /api/v1/devices` - 전체 장치 목록
-- `GET /api/v1/devices/{device_id}` - 특정 장치 조회
-- `POST /api/v1/devices` - 장치 등록
-- `PATCH /api/v1/devices/{device_id}` - 장치 수정
-- `DELETE /api/v1/devices/{device_id}` - 장치 삭제
-
-### 상태 조회
-
-- `GET /api/v1/status` - 전체 장치 상태
-- `GET /api/v1/status/{device_id}` - 특정 장치 상태
-
-### 제어 명령
-
-- `POST /api/v1/commands/query` - 상태 조회
-- `POST /api/v1/commands/raise` - 올리기
-- `POST /api/v1/commands/lower` - 내리기
-- `POST /api/v1/commands/reset` - 초기화
-- `POST /api/v1/commands/alarm` - 경보
-- `POST /api/v1/commands/alarm/cancel` - 경보 취소
-
-### 시스템
-
-- `GET /api/v1/system/health` - 헬스체크
-- `GET /api/v1/system/serial-config` - 시리얼 설정
+- `port.json` : RS485 포트/보드레이트/TERM 설정  
+  ```json
+  { "port": "/dev/ttyUSB0", "baud": 9600, "term": "\r\n" }
+  ```
+- `device.json` : 등록된 장치 목록(서버가 읽고 주기적으로 갱신 저장)
+- `.env` : 폴링 주기(ms) `TIMECOUNT=2000` 등 설정
 
 ## 🔒 보안
 
@@ -170,6 +150,51 @@ ALLOWED_IPS: List[str] = [
 ```
 
 **⚠️ 중요**: 이 API는 인증이 없으므로 IP 화이트리스트로 접근을 제한합니다!
+
+## 🔄 RS485 동작 구조 (현재 구현)
+- 포트 상시 오픈 워커 + asyncio 큐로 모든 명령/조회 직렬 처리 → 대량 호출 시 포트 충돌 최소화
+- 폴링: `.env`의 `TIMECOUNT`(ms) 주기로 `device.json`에 등록된 장치 상태 조회 → `parse_status_v2` 결과를 `DeviceStatus`로 매핑해 저장
+- 명령 API: parking_lock_system 프로토콜을 그대로 사용
+  - 올림/내림(강제/센서), 초기화(0233), 경보(0207/0208), 경보 취소(0209)
+  - 설정: 상승각(C7), 중간각(C8), 반동각(F8), 하트비트(F5), 흔들림(F9), 피드백(C5), 태양광(C6)
+  - 재부팅(0312)
+
+## 📚 API 엔드포인트
+
+### 장치 관리
+
+- `GET /api/v1/devices` - 전체 장치 목록
+- `GET /api/v1/devices/{device_id}` - 특정 장치 조회
+- `POST /api/v1/devices` - 장치 등록
+- `PATCH /api/v1/devices/{device_id}` - 장치 수정
+- `DELETE /api/v1/devices/{device_id}` - 장치 삭제
+
+### 상태 조회
+
+- `GET /api/v1/status` - 전체 장치 상태
+- `GET /api/v1/status/{device_id}` - 특정 장치 상태
+
+### 제어/설정/재부팅
+
+- `POST /api/v1/commands/query` - 상태 조회
+- `POST /api/v1/commands/raise` - 올리기
+- `POST /api/v1/commands/lower` - 내리기
+- `POST /api/v1/commands/reset` - 초기화(모드3)
+- `POST /api/v1/commands/alarm` - 경보(짧게/길게)
+- `POST /api/v1/commands/alarm/cancel` - 경보 취소
+- `POST /api/v1/commands/angle/up` - 상승각(C7)
+- `POST /api/v1/commands/angle/mid` - 중간각(C8)
+- `POST /api/v1/commands/bounce` - 반동각(F8)
+- `POST /api/v1/commands/heartbeat` - 하트비트(F5, 10초 단위)
+- `POST /api/v1/commands/shake` - 흔들림 감도(F9)
+- `POST /api/v1/commands/feedback` - 피드백(C5)
+- `POST /api/v1/commands/solar` - 태양광 검사(C6)
+- `POST /api/v1/commands/reboot` - 재부팅(0312)
+
+### 시스템
+
+- `GET /api/v1/system/health` - 헬스체크
+- `GET /api/v1/system/serial-config` - 시리얼 설정
 
 ## 📖 예제
 
@@ -306,4 +331,3 @@ source venv/bin/activate
 
 **개발**: Internal Team  
 **버전**: 1.0.0
-

@@ -4,7 +4,30 @@
 애플리케이션 설정
 """
 
+import os
+from pathlib import Path
 from typing import List
+
+
+def _load_env_file():
+    """프로젝트 루트(.env) 파일을 읽어 환경변수에 주입"""
+    base_dir = Path(__file__).resolve().parents[2]
+    env_file = base_dir / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key, val = key.strip(), val.strip()
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+# .env 적용
+_load_env_file()
+
 
 class Settings:
     """애플리케이션 설정"""
@@ -59,6 +82,9 @@ class Settings:
     # 자동 갱신 설정
     AUTO_REFRESH_ENABLED: bool = True
     AUTO_REFRESH_INTERVAL: int = 3  # 초
+
+    # 상태 폴링 주기 (ms) - 환경변수 TIMECOUNT (또는 POLL_INTERVAL_MS)로 조정
+    TIMECOUNT_MS: int = int(os.getenv("TIMECOUNT", os.getenv("POLL_INTERVAL_MS", "3000")))
     
     # 데이터베이스 (선택사항)
     DATABASE_URL: str = "sqlite:///./parking_lock.db"

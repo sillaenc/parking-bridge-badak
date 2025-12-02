@@ -160,6 +160,34 @@ class HeartbeatSettingRequest(BaseModel):
     wait_completion: bool = False
 
 
+class BounceSettingRequest(BaseModel):
+    """반동각 설정 요청 (0.1도 단위)"""
+    device_ids: List[str]
+    tenth_deg: int = Field(..., ge=0, le=255, description="반동각 (0.1도 단위, 0=비활성)")
+    wait_completion: bool = False
+
+
+class ShakeSettingRequest(BaseModel):
+    """흔들림 감도 설정 요청 (1도 단위, 1 이상)"""
+    device_ids: List[str]
+    deg: int = Field(..., ge=1, le=255, description="흔들림 감도 (1도 단위, 1~255)")
+    wait_completion: bool = False
+
+
+class FeedbackSettingRequest(BaseModel):
+    """명령 피드백 활성화 설정"""
+    device_ids: List[str]
+    enable: bool
+    wait_completion: bool = False
+
+
+class SolarSettingRequest(BaseModel):
+    """태양광 검사 설정"""
+    device_ids: List[str]
+    enable: bool
+    wait_completion: bool = False
+
+
 # ==================== 시스템 ====================
 
 class SerialConfig(BaseModel):
@@ -193,4 +221,3 @@ class SystemStatistics(BaseModel):
     status_distribution: dict
     battery: dict
     signal: dict
-

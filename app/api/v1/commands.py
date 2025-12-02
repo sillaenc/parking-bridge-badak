@@ -12,10 +12,30 @@ from app.models.schemas import (
     RaiseCommandRequest,
     LowerCommandRequest,
     AlarmCommandRequest,
-    CommandResponse
+    CommandResponse,
+    AngleSettingRequest,
+    HeartbeatSettingRequest,
+    BounceSettingRequest,
+    ShakeSettingRequest,
+    FeedbackSettingRequest,
+    SolarSettingRequest,
 )
+from app.services.rs485_service import rs485_service
+from app.api.v1 import devices
+from app.services.device_store import save_devices_to_file
 
 router = APIRouter()
+
+def _result(dev_ids, ok_map):
+    all_ok = all(ok_map.values()) if ok_map else False
+    status_str = "completed" if all_ok else "partial" if any(ok_map.values()) else "failed"
+    return CommandResponse(
+        command_id=str(uuid.uuid4()),
+        status=status_str,
+        devices=dev_ids,
+        command="",
+        created_at=datetime.now()
+    )
 
 
 @router.post("/query", response_model=CommandResponse, summary="상태 조회 명령")
@@ -26,15 +46,19 @@ async def query_command(cmd: CommandRequest):
     - **device_ids**: 대상 장치 ID 목록
     - **wait_completion**: 완료까지 대기 여부 (기본 false)
     """
-    # TODO: SerialCommWorker.send_command() 호출
-    
-    return CommandResponse(
-        command_id=str(uuid.uuid4()),
-        status="queued",
-        devices=cmd.device_ids,
-        command="query",
-        created_at=datetime.now()
-    )
+    ok_map = {}
+    for d in cmd.device_ids:
+        status_raw = await rs485_service.query_status(d)
+        ok_map[d] = status_raw is not None
+        if status_raw and d in devices.devices_db:
+            from app.services.status_mapper import map_status
+            devices.devices_db[d]["status"] = map_status(status_raw)
+            devices.devices_db[d]["connection_state"] = "online"
+            devices.devices_db[d]["last_seen"] = datetime.utcnow().isoformat()
+    save_devices_to_file(devices.devices_db)
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "query"
+    return resp
 
 
 @router.post("/raise", response_model=CommandResponse, summary="올리기 명령")
@@ -52,17 +76,12 @@ async def raise_command(cmd: RaiseCommandRequest):
     - 강제 모드(force)는 차량 유무와 관계없이 즉시 올립니다.
     - 센서 모드(sensor)는 차량이 감지된 경우에만 올립니다.
     """
-    # TODO: SerialCommWorker.send_command() 호출
-    
-    command_name = "up" if cmd.mode == "force" else "up_sensor"
-    
-    return CommandResponse(
-        command_id=str(uuid.uuid4()),
-        status="queued",
-        devices=cmd.device_ids,
-        command=command_name,
-        created_at=datetime.now()
-    )
+    ok_map = {}
+    for d in cmd.device_ids:
+        ok_map[d] = await (rs485_service.cmd_raise(d) if cmd.mode == "force" else rs485_service.cmd_sensor_raise(d))
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "up" if cmd.mode == "force" else "up_sensor"
+    return resp
 
 
 @router.post("/lower", response_model=CommandResponse, summary="내리기 명령")
@@ -79,17 +98,12 @@ async def lower_command(cmd: LowerCommandRequest):
     ## 참고
     - 강제 모드(force)는 내린 후 자동으로 올라가지 않습니다.
     """
-    # TODO: SerialCommWorker.send_command() 호출
-    
-    command_name = "down" if cmd.mode == "force" else "down_sensor"
-    
-    return CommandResponse(
-        command_id=str(uuid.uuid4()),
-        status="queued",
-        devices=cmd.device_ids,
-        command=command_name,
-        created_at=datetime.now()
-    )
+    ok_map = {}
+    for d in cmd.device_ids:
+        ok_map[d] = await (rs485_service.cmd_lower(d) if cmd.mode == "force" else rs485_service.cmd_sensor_lower(d))
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "down" if cmd.mode == "force" else "down_sensor"
+    return resp
 
 
 @router.post("/reset", response_model=CommandResponse, summary="초기화 명령 (모드3 전환)")
@@ -105,15 +119,10 @@ async def reset_command(cmd: CommandRequest):
     - 차량이 감지되어도 자동으로 올라가지 않습니다.
     - 수동으로 "올리기" 명령을 보내야 합니다.
     """
-    # TODO: SerialCommWorker.send_command() 호출
-    
-    return CommandResponse(
-        command_id=str(uuid.uuid4()),
-        status="queued",
-        devices=cmd.device_ids,
-        command="init_mode3",
-        created_at=datetime.now()
-    )
+    ok_map = {d: await rs485_service.cmd_init_mode3(d) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "init_mode3"
+    return resp
 
 
 @router.post("/alarm", response_model=CommandResponse, summary="경보 명령")
@@ -127,17 +136,15 @@ async def alarm_command(cmd: AlarmCommandRequest):
         - `long`: 긴 경보 (약 50초)
     - **wait_completion**: 완료까지 대기 여부
     """
-    # TODO: SerialCommWorker.send_command() 호출
-    
-    command_name = "alarm" if cmd.duration == "short" else "alarm_long"
-    
-    return CommandResponse(
-        command_id=str(uuid.uuid4()),
-        status="queued",
-        devices=cmd.device_ids,
-        command=command_name,
-        created_at=datetime.now()
-    )
+    ok_map = {}
+    for d in cmd.device_ids:
+        if cmd.duration == "short":
+            ok_map[d] = await rs485_service.cmd_alarm_short(d)
+        else:
+            ok_map[d] = await rs485_service.cmd_alarm_long(d)
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "alarm" if cmd.duration == "short" else "alarm_long"
+    return resp
 
 
 @router.post("/alarm/cancel", response_model=CommandResponse, summary="경보 취소")
@@ -147,15 +154,75 @@ async def alarm_cancel_command(cmd: CommandRequest):
     
     - **device_ids**: 대상 장치 ID 목록
     """
-    # TODO: SerialCommWorker.send_command() 호출
-    
-    return CommandResponse(
-        command_id=str(uuid.uuid4()),
-        status="queued",
-        devices=cmd.device_ids,
-        command="alarm_cancel",
-        created_at=datetime.now()
-    )
+    ok_map = {d: await rs485_service.cmd_alarm_cancel(d) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "alarm_cancel"
+    return resp
+
+
+@router.post("/angle/up", response_model=CommandResponse, summary="상승각(C7) 설정")
+async def set_up_angle(cmd: AngleSettingRequest):
+    ok_map = {d: await rs485_service.cmd_set_up_angle(d, cmd.angle) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "set_angle_top"
+    return resp
+
+
+@router.post("/angle/mid", response_model=CommandResponse, summary="중간각(C8) 설정")
+async def set_mid_angle(cmd: AngleSettingRequest):
+    ok_map = {d: await rs485_service.cmd_set_mid_angle(d, cmd.angle) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "set_angle_mid"
+    return resp
+
+
+@router.post("/bounce", response_model=CommandResponse, summary="반동각(F8) 설정 (0.1도 단위)")
+async def set_bounce(cmd: BounceSettingRequest):
+    ok_map = {d: await rs485_service.cmd_set_bounce(d, cmd.tenth_deg) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "set_bounce"
+    return resp
+
+
+@router.post("/heartbeat", response_model=CommandResponse, summary="하트비트(F5) 설정 (10초 단위)")
+async def set_heartbeat(cmd: HeartbeatSettingRequest):
+    hb_10s = max(2, int(cmd.seconds / 10))
+    ok_map = {d: await rs485_service.cmd_set_heartbeat(d, hb_10s) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "set_heartbeat"
+    return resp
+
+
+@router.post("/shake", response_model=CommandResponse, summary="흔들림 감도(F9) 설정")
+async def set_shake(cmd: ShakeSettingRequest):
+    ok_map = {d: await rs485_service.cmd_set_shake(d, cmd.deg) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "set_shake"
+    return resp
+
+
+@router.post("/feedback", response_model=CommandResponse, summary="명령 피드백(C5) 설정")
+async def set_feedback(cmd: FeedbackSettingRequest):
+    ok_map = {d: await rs485_service.cmd_set_feedback(d, int(cmd.enable)) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "set_feedback"
+    return resp
+
+
+@router.post("/solar", response_model=CommandResponse, summary="태양광 검사(C6) 설정")
+async def set_solar(cmd: SolarSettingRequest):
+    ok_map = {d: await rs485_service.cmd_set_solar(d, int(cmd.enable)) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "set_solar"
+    return resp
+
+
+@router.post("/reboot", response_model=CommandResponse, summary="재부팅(0312)")
+async def reboot(cmd: CommandRequest):
+    ok_map = {d: await rs485_service.cmd_reboot(d) for d in cmd.device_ids}
+    resp = _result(cmd.device_ids, ok_map)
+    resp.command = "reboot"
+    return resp
 
 
 @router.post("/broadcast", response_model=CommandResponse, summary="전체 장치 일괄 제어")
@@ -183,9 +250,7 @@ async def broadcast_command(
             detail="Broadcast command requires confirm=true"
         )
     
-    # TODO: 전체 장치 목록 가져오기 및 필터링
-    # TODO: SerialCommWorker.send_command_batch() 호출
-    
+    # TODO: 대상 장치 목록 필터링 로직 필요
     return CommandResponse(
         command_id=str(uuid.uuid4()),
         status="queued",
@@ -193,4 +258,3 @@ async def broadcast_command(
         command=command,
         created_at=datetime.now()
     )
-

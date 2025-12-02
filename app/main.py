@@ -10,6 +10,9 @@ from app.core.config import settings
 from app.core.security import IPWhitelistMiddleware
 from app.api.v1 import devices, status, commands, system
 from app.services.device_store import ensure_devices_file
+from app.services.port_store import ensure_port_file, load_port_config
+from app.services import poller
+from app.services.rs485_service import rs485_service
 
 # FastAPI 앱 생성
 app = FastAPI(
@@ -101,14 +104,18 @@ async def startup_event():
     print(f"📚 Swagger UI: http://localhost:8000/docs")
     print(f"📖 ReDoc: http://localhost:8000/redoc")
     print(f"🔒 IP Whitelist: {', '.join(settings.ALLOWED_IPS)}")
-    print(f"🔌 Serial Port: {settings.SERIAL_PORT} @ {settings.SERIAL_BAUDRATE}bps")
+    port_cfg = load_port_config()
+    print(f"🔌 Serial Port: {port_cfg['port']} @ {port_cfg['baud']}bps")
     print("=" * 60)
     
     # device.json 초기화 및 로드
     ensure_devices_file()
+    ensure_port_file()
     devices.reload_devices_from_disk()
-    
-    # TODO: SerialCommWorker 시작
+    # RS485 워커 시작
+    await rs485_service.start_worker()
+    # 폴러 시작
+    poller.start_poller()
 
 
 @app.on_event("shutdown")
@@ -121,3 +128,5 @@ async def shutdown_event():
     print("=" * 60)
     
     # TODO: SerialCommWorker 종료
+    await poller.stop_poller()
+    await rs485_service.stop_worker()
