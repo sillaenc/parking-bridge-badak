@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.security import IPWhitelistMiddleware
 from app.api.v1 import devices, status, commands, system
+from app.services.device_store import ensure_devices_file
 
 # FastAPI 앱 생성
 app = FastAPI(
@@ -103,6 +104,10 @@ async def startup_event():
     print(f"🔌 Serial Port: {settings.SERIAL_PORT} @ {settings.SERIAL_BAUDRATE}bps")
     print("=" * 60)
     
+    # device.json 초기화 및 로드
+    ensure_devices_file()
+    devices.reload_devices_from_disk()
+    
     # TODO: SerialCommWorker 시작
 
 
@@ -116,4 +121,3 @@ async def shutdown_event():
     print("=" * 60)
     
     # TODO: SerialCommWorker 종료
-

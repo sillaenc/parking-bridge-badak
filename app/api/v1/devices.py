@@ -13,11 +13,23 @@ from app.models.schemas import (
     DeviceListResponse,
     MessageResponse
 )
+from app.services.device_store import (
+    ensure_devices_file,
+    load_devices_from_file,
+    save_devices_to_file,
+)
 
 router = APIRouter()
 
-# 임시 메모리 저장소 (실제로는 DB 사용)
-devices_db = {}
+# JSON 기반 저장소 (parking_lock_system/device.json)
+devices_db = load_devices_from_file()
+
+
+def reload_devices_from_disk():
+    """device.json을 다시 읽어 메모리 저장소를 갱신"""
+    global devices_db
+    devices_db = load_devices_from_file()
+    return devices_db
 
 
 @router.get("", response_model=DeviceListResponse, summary="전체 장치 목록 조회")
@@ -115,6 +127,7 @@ async def create_device(device: DeviceCreate):
     }
     
     devices_db[addr8] = device_data
+    save_devices_to_file(devices_db)
     
     return device_data
 
@@ -144,6 +157,7 @@ async def update_device(device_id: str, device: DeviceUpdate):
     if device.enabled is not None:
         device_data["enabled"] = device.enabled
     
+    save_devices_to_file(devices_db)
     return device_data
 
 
@@ -161,8 +175,8 @@ async def delete_device(device_id: str):
         )
     
     del devices_db[device_id]
+    save_devices_to_file(devices_db)
     
     return MessageResponse(
         message=f"Device deleted successfully: {device_id}"
     )
-
