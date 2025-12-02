@@ -21,7 +21,7 @@ from app.services.device_store import (
 
 router = APIRouter()
 
-# JSON 기반 저장소 (parking_lock_system/device.json)
+# JSON 기반 저장소 (parking_lock_webserver/device.json)
 devices_db = load_devices_from_file()
 
 

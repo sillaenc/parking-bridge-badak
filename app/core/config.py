@@ -43,6 +43,12 @@ class Settings:
         "192.168.1.100",      # 관리자 PC
         "192.168.1.200",      # 대시보드 서버
     ]
+    # 내부망 CIDR (허용)
+    ALLOWED_CIDRS: List[str] = [
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+    ]
     
     # 시리얼 통신 설정
     SERIAL_PORT: str = "/dev/ttyUSB0"
@@ -65,4 +71,3 @@ class Settings:
 
 
 settings = Settings()
-

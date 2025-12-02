@@ -1,0 +1,130 @@
+{
+  "devices": [
+    {
+      "id": "0033ED4A",
+      "addr8": "0033ED4A",
+      "alias": "A구역-01",
+      "group": "A구역",
+      "enabled": true,
+      "connection_state": "online",
+      "last_seen": "2025-01-18T12:34:56Z",
+      "status": {
+        "lock_state": "up",
+        "lock_state_raw": 16,
+        "vehicle_present": false,
+        "battery_voltage": 12.6,
+        "battery_percent": 95,
+        "signal_strength": 18,
+        "fault_code": 0,
+        "faults": [],
+        "up_angle": 79,
+        "last_update": "2025-01-18T12:34:56Z"
+      },
+      "statistics": {
+        "total_commands": 15,
+        "success_count": 15,
+        "error_count": 0,
+        "success_rate": 100.0
+      }
+    },
+    {
+      "id": "0033ED4B",
+      "addr8": "0033ED4B",
+      "alias": "A구역-02",
+      "group": "A구역",
+      "enabled": true,
+      "connection_state": "online",
+      "last_seen": "2025-01-18T12:34:55Z",
+      "status": {
+        "lock_state": "down",
+        "lock_state_raw": 32,
+        "vehicle_present": true,
+        "battery_voltage": 12.4,
+        "battery_percent": 90,
+        "signal_strength": 17,
+        "fault_code": 0,
+        "faults": [],
+        "up_angle": 79,
+        "last_update": "2025-01-18T12:34:55Z"
+      },
+      "statistics": {
+        "total_commands": 12,
+        "success_count": 12,
+        "error_count": 0,
+        "success_rate": 100.0
+      }
+    },
+    {
+      "id": "0033ED4C",
+      "addr8": "0033ED4C",
+      "alias": "B구역-01",
+      "group": "B구역",
+      "enabled": true,
+      "connection_state": "online",
+      "last_seen": "2025-01-18T12:34:54Z",
+      "status": {
+        "lock_state": "fault",
+        "lock_state_raw": 64,
+        "vehicle_present": false,
+        "battery_voltage": 11.9,
+        "battery_percent": 75,
+        "signal_strength": 10,
+        "fault_code": "0x40",
+        "faults": [
+          "승강 시간 초과"
+        ],
+        "up_angle": 40,
+        "last_update": "2025-01-18T12:34:54Z"
+      },
+      "statistics": {
+        "total_commands": 18,
+        "success_count": 16,
+        "error_count": 2,
+        "success_rate": 88.9
+      }
+    },
+    {
+      "id": "0033ED4D",
+      "addr8": "0033ED4D",
+      "alias": "B구역-02",
+      "group": "B구역",
+      "enabled": true,
+      "connection_state": "offline",
+      "last_seen": "2025-01-18T12:33:10Z",
+      "status": null,
+      "statistics": {
+        "total_commands": 9,
+        "success_count": 6,
+        "error_count": 3,
+        "success_rate": 66.7
+      }
+    },
+    {
+      "id": "0033ED4E",
+      "addr8": "0033ED4E",
+      "alias": "C구역-01",
+      "group": "C구역",
+      "enabled": true,
+      "connection_state": "online",
+      "last_seen": "2025-01-18T12:34:53Z",
+      "status": {
+        "lock_state": "moving",
+        "lock_state_raw": 48,
+        "vehicle_present": false,
+        "battery_voltage": 12.2,
+        "battery_percent": 85,
+        "signal_strength": 14,
+        "fault_code": 0,
+        "faults": [],
+        "up_angle": 60,
+        "last_update": "2025-01-18T12:34:53Z"
+      },
+      "statistics": {
+        "total_commands": 11,
+        "success_count": 11,
+        "error_count": 0,
+        "success_rate": 100.0
+      }
+    }
+  ]
+}

@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Dict, Any
 
 
-# 프로젝트 루트 기준 parking_lock_system/device.json
-_BASE_DIR = Path(__file__).resolve().parents[3]
-DEVICES_FILE = _BASE_DIR / "parking_lock_system" / "device.json"
+# 프로젝트 루트 기준 parking_lock_webserver/device.json
+_BASE_DIR = Path(__file__).resolve().parents[2]  # .../parking_lock_webserver
+DEVICES_FILE = _BASE_DIR / "device.json"
 
 
 def ensure_devices_file() -> Path:
