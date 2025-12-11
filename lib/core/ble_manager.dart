@@ -26,9 +26,10 @@ class BleManager extends ChangeNotifier {
   StreamSubscription<List<ScanResult>>? _scanSub;
   StreamSubscription<BluetoothConnectionState>? _connSub;
   StreamSubscription<List<int>>? _notifySub;
+  Timer? _statusPollTimer;
 
-  RememberedDevice? remembered;
-  bool rememberFlag = true;
+  List<RememberedDevice> savedDevices = [];
+  RememberedDevice? selectedDevice;
 
   String addrHex = "FFFFFFFF";
   final String writeUuid =
@@ -38,6 +39,7 @@ class BleManager extends ChangeNotifier {
   double holdHz = 5.0;
   bool autoLowerEnabled = true;
   bool autoLowerSuspended = false;
+  Duration statusPollInterval = const Duration(seconds: 5);
 
   ExtStatus? lastStatus;
   String lastStatusLine = "";
@@ -47,13 +49,22 @@ class BleManager extends ChangeNotifier {
 
   BleManager({required this.storage});
 
-  bool get hasRemembered => storage.isRemembered && remembered != null;
+  bool get hasRemembered => savedDevices.isNotEmpty;
+  bool get hasSelected => selectedDevice != null;
 
   Future<void> init() async {
-    remembered = await storage.load();
-    if (storage.isRemembered) {
-      _applyRemembered(remembered!);
+    savedDevices = await storage.loadDevices();
+    final targetMac = storage.loadSelectedMac();
+    if (targetMac != null) {
+      selectedDevice = savedDevices.firstWhereOrNull(
+        (d) => d.deviceMac == targetMac,
+      );
     }
+    selectedDevice ??= savedDevices.firstOrNull;
+    if (selectedDevice != null) {
+      _applyDevice(selectedDevice!);
+    }
+    notifyListeners();
   }
 
   Future<void> ensurePermissions() async {
@@ -76,24 +87,20 @@ class BleManager extends ChangeNotifier {
     }
   }
 
-  void _applyRemembered(RememberedDevice d) {
+  void _applyDevice(RememberedDevice d) {
     addrHex = d.addrHex;
     useExtendedCfg = d.useExtendedCfg;
     holdSecs = d.holdSecs;
     holdHz = d.holdHz;
     autoLowerEnabled = d.autoLowerEnabled;
-    statusText = "저장된 장치 로드: ${d.deviceMac ?? d.deviceName ?? ''}";
-    notifyListeners();
-  }
-
-  void setRememberFlag(bool v) {
-    rememberFlag = v;
+    statusPollInterval = Duration(seconds: d.statusPollSec.toInt());
+    statusText = "선택: ${d.deviceMac ?? d.deviceName ?? ''}";
     notifyListeners();
   }
 
   Future<void> startScan({bool autoConnect = false}) async {
     if (scanning) return;
-    _autoScanLoopEnabled = autoConnect && hasRemembered;
+    _autoScanLoopEnabled = autoConnect && hasSelected;
     final adapterOn = await FlutterBluePlus.adapterState.firstWhere(
       (s) => true,
       orElse: () => BluetoothAdapterState.unknown,
@@ -113,8 +120,8 @@ class BleManager extends ChangeNotifier {
     _scanSub = FlutterBluePlus.scanResults.listen((results) async {
       scanResults = results;
       notifyListeners();
-      if (autoConnect && storage.isRemembered && remembered != null) {
-        final match = results.firstWhereOrNull(_matchRemembered);
+      if (autoConnect && hasSelected) {
+        final match = results.firstWhereOrNull(_matchSelected);
         if (match != null) {
           await connectTo(match.device);
         }
@@ -126,19 +133,19 @@ class BleManager extends ChangeNotifier {
     autoConnecting = false;
     statusText = scanResults.isEmpty ? "주변 장치 없음" : "스캔 완료";
     notifyListeners();
-    if (_autoScanLoopEnabled && hasRemembered && !connected) {
+    if (_autoScanLoopEnabled && hasSelected && !connected) {
       _scheduleAutoScan();
     }
   }
 
-  bool _matchRemembered(ScanResult r) {
-    if (remembered == null) return false;
+  bool _matchSelected(ScanResult r) {
+    if (selectedDevice == null) return false;
     final mac = r.device.remoteId.str.toLowerCase();
     final advName = r.advertisementData.advName;
     final name = (advName.isNotEmpty ? advName : r.device.platformName)
         .toLowerCase();
-    final targetMac = remembered!.deviceMac?.toLowerCase();
-    final targetName = remembered!.deviceName?.toLowerCase();
+    final targetMac = selectedDevice!.deviceMac?.toLowerCase();
+    final targetName = selectedDevice!.deviceName?.toLowerCase();
     if (targetMac != null && targetMac.isNotEmpty && mac == targetMac)
       return true;
     if (targetName != null && targetName.isNotEmpty && name == targetName)
@@ -151,6 +158,7 @@ class BleManager extends ChangeNotifier {
       await disconnect();
     }
     _autoScanLoopEnabled = false;
+    _statusPollTimer?.cancel();
     await stopScan();
     connecting = true;
     statusText = "연결 중: ${device.platformName}";
@@ -172,6 +180,7 @@ class BleManager extends ChangeNotifier {
         }
       } else {
         _cleanupConnection();
+        _scheduleAutoScan();
       }
     });
 
@@ -202,25 +211,10 @@ class BleManager extends ChangeNotifier {
     statusText = "연결됨: ${_device?.platformName}";
     notifyListeners();
 
-    if (rememberFlag) {
-      await storage.save(
-        RememberedDevice(
-          deviceName: _device?.platformName,
-          deviceMac: _device?.remoteId.str,
-          addrHex: addrHex,
-          writeUuid: writeUuid,
-          useExtendedCfg: useExtendedCfg,
-          holdSecs: holdSecs,
-          holdHz: holdHz,
-          autoLowerEnabled: autoLowerEnabled,
-        ),
-      );
-      remembered = await storage.load();
-    }
-
     await queryStatus();
     await Future.delayed(const Duration(milliseconds: 600));
     await _triggerAutoLowerIfNeeded();
+    _startStatusPolling();
   }
 
   void _onNotify(List<int> data) {
@@ -301,6 +295,7 @@ class BleManager extends ChangeNotifier {
   Future<void> disconnect() async {
     await _notifySub?.cancel();
     await _connSub?.cancel();
+    _statusPollTimer?.cancel();
     if (_device != null) {
       await _device!.disconnect();
     }
@@ -310,14 +305,16 @@ class BleManager extends ChangeNotifier {
   }
 
   void _cleanupConnection() {
+    _statusPollTimer?.cancel();
     connected = false;
     connecting = false;
     autoLowerSuspended = false;
-    _autoScanLoopEnabled = hasRemembered;
+    _autoScanLoopEnabled = hasSelected;
     _rxChar = null;
     _txChar = null;
     _device = null;
     notifyListeners();
+    _scheduleAutoScan();
   }
 
   Future<void> stopScan() async {
@@ -328,8 +325,11 @@ class BleManager extends ChangeNotifier {
   }
 
   Future<void> clearRemembered() async {
-    await storage.clearRemembered();
-    remembered = null;
+    await storage.clearAllDevices();
+    savedDevices = [];
+    selectedDevice = null;
+    autoLowerEnabled = true;
+    autoLowerSuspended = false;
     _autoScanLoopEnabled = false;
     statusText = "저장된 장치 삭제";
     notifyListeners();
@@ -341,6 +341,7 @@ class BleManager extends ChangeNotifier {
     double? newHoldSecs,
     double? newHoldHz,
     bool? newAutoLower,
+    Duration? newStatusPollInterval,
   }) async {
     updateConfig(
       addr: newAddr,
@@ -348,20 +349,22 @@ class BleManager extends ChangeNotifier {
       holdS: newHoldSecs,
       holdH: newHoldHz,
       autoLower: newAutoLower,
+      pollInterval: newStatusPollInterval,
     );
-    await storage.save(
-      RememberedDevice(
-        deviceName: remembered?.deviceName,
-        deviceMac: remembered?.deviceMac,
-        addrHex: addrHex,
-        writeUuid: writeUuid,
-        useExtendedCfg: useExtendedCfg,
-        holdSecs: holdSecs,
-        holdHz: holdHz,
-        autoLowerEnabled: autoLowerEnabled,
-      ),
-    );
-    remembered = await storage.load();
+    if (selectedDevice != null) {
+      await addOrUpdateDevice(
+        selectedDevice!.copyWith(
+          addrHex: addrHex,
+          useExtendedCfg: useExtendedCfg,
+          holdSecs: holdSecs,
+          holdHz: holdHz,
+          autoLowerEnabled: autoLowerEnabled,
+          statusPollSec: statusPollInterval.inSeconds.toDouble(),
+        ),
+        setSelected: true,
+        persistSelection: true,
+      );
+    }
     statusText = "설정 저장 완료";
     notifyListeners();
   }
@@ -372,12 +375,14 @@ class BleManager extends ChangeNotifier {
     double? holdS,
     double? holdH,
     bool? autoLower,
+    Duration? pollInterval,
   }) {
     if (addr != null) addrHex = addr;
     if (useExt != null) useExtendedCfg = useExt;
     if (holdS != null) holdSecs = holdS;
     if (holdH != null) holdHz = holdH;
     if (autoLower != null) autoLowerEnabled = autoLower;
+    if (pollInterval != null) statusPollInterval = pollInterval;
     notifyListeners();
   }
 
@@ -387,9 +392,67 @@ class BleManager extends ChangeNotifier {
     Future.delayed(const Duration(seconds: 3), () async {
       _autoScanScheduled = false;
       if (!_autoScanLoopEnabled || connected || scanning == true) return;
-      if (!hasRemembered) return;
+      if (!hasSelected) return;
       await startScan(autoConnect: true);
     });
+  }
+
+  Future<void> addOrUpdateDevice(
+    RememberedDevice d, {
+    bool setSelected = false,
+    bool persistSelection = false,
+  }) async {
+    final mac = d.deviceMac ?? "";
+    final idx = savedDevices.indexWhere(
+      (e) => mac.isNotEmpty && e.deviceMac?.toLowerCase() == mac.toLowerCase(),
+    );
+    if (idx >= 0) {
+      savedDevices[idx] = d;
+    } else {
+      savedDevices.add(d);
+    }
+    if (setSelected) {
+      selectedDevice = d;
+      _applyDevice(d);
+    }
+    await storage.saveDevices(
+      savedDevices,
+      selectedMac: persistSelection
+          ? (selectedDevice?.deviceMac ?? d.deviceMac ?? "")
+          : null,
+    );
+    notifyListeners();
+  }
+
+  Future<void> selectDeviceByMac(String mac) async {
+    final d = savedDevices.firstWhereOrNull(
+      (e) => (e.deviceMac ?? "").toLowerCase() == mac.toLowerCase(),
+    );
+    if (d == null) return;
+    selectedDevice = d;
+    _applyDevice(d);
+    await storage.saveDevices(savedDevices, selectedMac: mac);
+    if (!connected && !connecting) {
+      await startScan(autoConnect: true);
+    }
+  }
+
+  Future<void> removeDevice(String mac) async {
+    savedDevices.removeWhere(
+      (e) => (e.deviceMac ?? "").toLowerCase() == mac.toLowerCase(),
+    );
+    if (selectedDevice != null &&
+        (selectedDevice!.deviceMac ?? "").toLowerCase() == mac.toLowerCase()) {
+      selectedDevice = savedDevices.firstOrNull;
+      if (selectedDevice != null) {
+        _applyDevice(selectedDevice!);
+      }
+    }
+    await storage.saveDevices(
+      savedDevices,
+      selectedMac: selectedDevice?.deviceMac,
+    );
+    notifyListeners();
   }
 
   BluetoothCharacteristic? _findCharacteristic(
@@ -440,5 +503,13 @@ class BleManager extends ChangeNotifier {
         "[BLE] fallback chars -> rx=${_rxChar?.uuid.toString().toLowerCase()} tx=${_txChar?.uuid.toString().toLowerCase()}",
       );
     }
+  }
+
+  void _startStatusPolling() {
+    _statusPollTimer?.cancel();
+    _statusPollTimer = Timer.periodic(
+      statusPollInterval,
+      (_) async => await queryStatus(),
+    );
   }
 }
