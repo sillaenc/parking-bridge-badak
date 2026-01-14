@@ -18,6 +18,7 @@ class BleManager extends ChangeNotifier {
   bool connecting = false;
   bool connected = false;
   String statusText = "대기 중";
+  bool showScanResults = false;
 
   BluetoothDevice? _device;
   BluetoothCharacteristic? _rxChar;
@@ -27,6 +28,14 @@ class BleManager extends ChangeNotifier {
   StreamSubscription<BluetoothConnectionState>? _connSub;
   StreamSubscription<List<int>>? _notifySub;
   Timer? _statusPollTimer;
+  DateTime? _lastScanStart;
+  DateTime? _lastRxTime;
+  final Duration _linkTimeout = const Duration(seconds: 12);
+  int _consecutiveTxFail = 0;
+  final int _maxTxFail = 2;
+  final int _minRssiForAutoConnect = -80; // dBm 이하일 경우 건너뜀
+  final Duration _minAutoScanInterval = const Duration(seconds: 6);
+  final Duration _minManualScanInterval = const Duration(seconds: 30);
 
   List<RememberedDevice> savedDevices = [];
   RememberedDevice? selectedDevice;
@@ -98,9 +107,26 @@ class BleManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> startScan({bool autoConnect = false}) async {
+  Future<void> startScan({
+    bool autoConnect = false,
+    bool forManualAdd = false,
+  }) async {
     if (scanning) return;
     _autoScanLoopEnabled = autoConnect && hasSelected;
+    if (autoConnect && !hasSelected) return;
+    showScanResults = forManualAdd;
+    final minInterval = autoConnect
+        ? _minAutoScanInterval
+        : _minManualScanInterval;
+    final now = DateTime.now();
+    if (_lastScanStart != null &&
+        now.difference(_lastScanStart!) < minInterval) {
+      final wait = minInterval - now.difference(_lastScanStart!);
+      statusText = "스캔 대기중...(${wait.inSeconds}s)";
+      notifyListeners();
+      await Future.delayed(wait);
+    }
+    _lastScanStart = DateTime.now();
     final adapterOn = await FlutterBluePlus.adapterState.firstWhere(
       (s) => true,
       orElse: () => BluetoothAdapterState.unknown,
@@ -123,15 +149,38 @@ class BleManager extends ChangeNotifier {
       if (autoConnect && hasSelected) {
         final match = results.firstWhereOrNull(_matchSelected);
         if (match != null) {
+          if (match.rssi < _minRssiForAutoConnect) {
+            statusText = "신호 약함(RSSI ${match.rssi}dBm): 가까이 이동 후 연결 시도";
+            notifyListeners();
+            return;
+          }
           await connectTo(match.device);
         }
       }
     });
 
-    await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
+    try {
+      await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
+    } catch (e) {
+      scanning = false;
+      autoConnecting = false;
+      statusText = "스캔 제한: 잠시 후 재시도";
+      notifyListeners();
+      _scheduleAutoScan(
+        delay: autoConnect ? _minAutoScanInterval : _minManualScanInterval,
+      );
+      return;
+    }
     scanning = false;
-    autoConnecting = false;
-    statusText = scanResults.isEmpty ? "주변 장치 없음" : "스캔 완료";
+    if (autoConnect && !connected) {
+      autoConnecting = true; // 계속 자동 연결 대기 상태 유지
+      statusText = scanResults.isEmpty
+          ? "자동 연결 대기: 저장된 기기 탐색 중"
+          : "자동 연결 대기: 후보 발견됨";
+    } else {
+      autoConnecting = false;
+      statusText = scanResults.isEmpty ? "주변 장치 없음" : "스캔 완료";
+    }
     notifyListeners();
     if (_autoScanLoopEnabled && hasSelected && !connected) {
       _scheduleAutoScan();
@@ -179,8 +228,10 @@ class BleManager extends ChangeNotifier {
           await disconnect();
         }
       } else {
+        statusText = "연결 끊김 - 자동 재연결 시도";
+        notifyListeners();
         _cleanupConnection();
-        _scheduleAutoScan();
+        await startScan(autoConnect: true, forManualAdd: false);
       }
     });
 
@@ -191,6 +242,14 @@ class BleManager extends ChangeNotifier {
     connecting = false;
     statusText = "서비스 검색 중…";
     notifyListeners();
+    try {
+      await _device?.requestMtu(185);
+      await _device?.requestConnectionPriority(
+        connectionPriorityRequest: ConnectionPriority.high,
+      );
+    } catch (_) {
+      // 일부 플랫폼/버전에서만 지원
+    }
     final services = await _device!.discoverServices();
     _rxChar = _findCharacteristic(services, uuidRx);
     _txChar =
@@ -209,6 +268,8 @@ class BleManager extends ChangeNotifier {
     await _rxChar!.setNotifyValue(true);
     _notifySub = _rxChar!.onValueReceived.listen(_onNotify);
     statusText = "연결됨: ${_device?.platformName}";
+    _lastRxTime = DateTime.now();
+    _consecutiveTxFail = 0;
     notifyListeners();
 
     await queryStatus();
@@ -218,6 +279,7 @@ class BleManager extends ChangeNotifier {
   }
 
   void _onNotify(List<int> data) {
+    _markRx();
     final text = ascii.decode(data, allowInvalid: true).trim();
     if (text.isEmpty) return;
     for (final line in text.split('\n').map((e) => e.trim())) {
@@ -269,16 +331,19 @@ class BleManager extends ChangeNotifier {
       Duration(milliseconds: (holdSecs * 1000).toInt()),
     );
     while (DateTime.now().isBefore(end) && connected) {
-      await _txCmd(bodyHex);
+      final ok = await _txCmd(bodyHex);
+      if (!ok) {
+        if (_consecutiveTxFail >= _maxTxFail) return;
+      }
       await Future.delayed(Duration(milliseconds: intervalMs));
     }
   }
 
-  Future<void> _txCmd(String bodyHex) async {
+  Future<bool> _txCmd(String bodyHex) async {
     if (_txChar == null) {
       statusText = "전송 실패: Write 특성을 찾지 못했습니다.";
       notifyListeners();
-      return;
+      return false;
     }
     final payload = buildPayload(addrHex, bodyHex);
     final bytes = utf8.encode(payload);
@@ -286,10 +351,19 @@ class BleManager extends ChangeNotifier {
       await _txChar!.write(bytes, withoutResponse: false);
       statusText =
           "[TX] $bodyHex via ${_txChar!.uuid.toString().toLowerCase()}";
+      _consecutiveTxFail = 0;
+      return true;
     } catch (e) {
       statusText = "전송 실패: $e";
+      _consecutiveTxFail += 1;
+      if (_consecutiveTxFail >= _maxTxFail) {
+        await _handleUnhealthy("연속 전송 실패");
+      }
+      return false;
     }
-    notifyListeners();
+    finally {
+      notifyListeners();
+    }
   }
 
   Future<void> disconnect() async {
@@ -310,17 +384,27 @@ class BleManager extends ChangeNotifier {
     connecting = false;
     autoLowerSuspended = false;
     _autoScanLoopEnabled = hasSelected;
+    _lastScanStart = null; // 바로 재스캔 가능하도록 초기화
+    _lastRxTime = null;
+    _consecutiveTxFail = 0;
     _rxChar = null;
     _txChar = null;
     _device = null;
     notifyListeners();
-    _scheduleAutoScan();
   }
 
   Future<void> stopScan() async {
     await _scanSub?.cancel();
-    await FlutterBluePlus.stopScan();
+    try {
+      await FlutterBluePlus.stopScan();
+    } catch (_) {
+      // ignore
+    }
+    autoConnecting = false;
     scanning = false;
+    scanResults = [];
+    showScanResults = false;
+    statusText = hasSelected ? "자동 연결 대기: 저장된 기기 탐색 중" : "대기 중";
     notifyListeners();
   }
 
@@ -386,10 +470,10 @@ class BleManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _scheduleAutoScan() {
+  void _scheduleAutoScan({Duration? delay}) {
     if (_autoScanScheduled) return;
     _autoScanScheduled = true;
-    Future.delayed(const Duration(seconds: 3), () async {
+    Future.delayed(delay ?? _minAutoScanInterval, () async {
       _autoScanScheduled = false;
       if (!_autoScanLoopEnabled || connected || scanning == true) return;
       if (!hasSelected) return;
@@ -509,7 +593,32 @@ class BleManager extends ChangeNotifier {
     _statusPollTimer?.cancel();
     _statusPollTimer = Timer.periodic(
       statusPollInterval,
-      (_) async => await queryStatus(),
+      (_) async {
+        await queryStatus();
+        await _checkLinkHealth();
+      },
     );
+  }
+
+  void _markRx() {
+    _lastRxTime = DateTime.now();
+    _consecutiveTxFail = 0;
+  }
+
+  Future<void> _checkLinkHealth() async {
+    if (!connected) return;
+    if (_lastRxTime == null) return;
+    final elapsed = DateTime.now().difference(_lastRxTime!);
+    if (elapsed > _linkTimeout) {
+      await _handleUnhealthy("링크 끊김 감지");
+    }
+  }
+
+  Future<void> _handleUnhealthy(String reason) async {
+    if (connecting) return;
+    statusText = "$reason - 재연결 중";
+    notifyListeners();
+    await disconnect();
+    await startScan(autoConnect: true, forManualAdd: false);
   }
 }
