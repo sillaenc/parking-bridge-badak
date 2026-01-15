@@ -309,7 +309,6 @@ Future<void> _openSettings(BuildContext context, BleManager manager) async {
                         vertical: 4,
                       ),
                       title: const Text("고급 설정 (주소/유지 파라미터)"),
-                      subtitle: const Text("펼쳐서 주소와 hold 시간/주파수를 수정"),
                       children: [
                         TextField(
                           controller: addrCtrl,
