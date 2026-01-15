@@ -307,32 +307,45 @@ Future<void> _openSettings(BuildContext context, BleManager manager) async {
                       "설정 저장",
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    TextField(
-                      controller: addrCtrl,
-                      decoration: const InputDecoration(
-                        labelText: "주소 HEX (6/8자리, 기본 FFFFFFFF)",
+                    ExpansionTile(
+                      maintainState: true,
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
                       ),
-                    ),
-                    Row(
+                      title: const Text("고급 설정 (주소/유지 파라미터)"),
+                      subtitle: const Text("펼쳐서 주소와 hold 시간/주파수를 수정"),
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: holdSecsCtrl,
-                            decoration: const InputDecoration(
-                              labelText: "유지 시간(sec)",
-                            ),
-                            keyboardType: TextInputType.number,
+                        TextField(
+                          controller: addrCtrl,
+                          decoration: const InputDecoration(
+                            labelText: "주소 HEX (6/8자리, 기본 FFFFFFFF)",
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: holdHzCtrl,
-                            decoration: const InputDecoration(
-                              labelText: "유지 주파수(Hz)",
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: holdSecsCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: "유지 시간(sec)",
+                                ),
+                                keyboardType: TextInputType.number,
+                              ),
                             ),
-                            keyboardType: TextInputType.number,
-                          ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: holdHzCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: "유지 주파수(Hz)",
+                                ),
+                                keyboardType: TextInputType.number,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
