@@ -51,7 +51,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final mgr = context.read<BleManager>();
     Future.microtask(() async {
       await mgr.ensurePermissions();
-      await mgr.startScan(autoConnect: mgr.hasRemembered);
+      if (mgr.hasRemembered) {
+        await mgr.startScan(autoConnect: true, forManualAdd: false);
+      }
     });
   }
 
@@ -90,7 +92,10 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             child: RefreshIndicator(
-              onRefresh: () => m.startScan(autoConnect: m.hasRemembered),
+              onRefresh: () => m.startScan(
+                autoConnect: m.hasRemembered,
+                forManualAdd: false,
+              ),
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 child: ConstrainedBox(
@@ -153,7 +158,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: m.connected ? Colors.green : Colors.grey,
                             ),
                             const SizedBox(width: 8),
-                            Text(subtitle),
+                            Text(
+                              subtitle +
+                                  (m.connected && m.lastRxTime != null
+                                      ? " · 마지막 수신 ${DateTime.now().difference(m.lastRxTime!).inSeconds}s 전"
+                                      : ""),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -335,14 +345,6 @@ Future<void> _openSettings(BuildContext context, BleManager manager) async {
                       },
                     ),
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: pollCtrl,
-                      decoration: const InputDecoration(
-                        labelText: "상태 조회 주기(초)",
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                    const SizedBox(height: 16),
                     const Text(
                       "등록된 기기",
                       style: TextStyle(fontWeight: FontWeight.bold),
@@ -457,7 +459,10 @@ Future<void> _openSettings(BuildContext context, BleManager manager) async {
                       children: [
                         ElevatedButton.icon(
                           onPressed: () async {
-                            await manager.startScan(autoConnect: false);
+                            await manager.startScan(
+                              autoConnect: false,
+                              forManualAdd: true,
+                            );
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
@@ -478,7 +483,8 @@ Future<void> _openSettings(BuildContext context, BleManager manager) async {
                         ),
                       ],
                     ),
-                    if (manager.scanResults.isNotEmpty) ...[
+                    if (manager.showScanResults &&
+                        manager.scanResults.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       const Text(
                         "스캔 결과(추가하려면 선택)",
@@ -526,14 +532,6 @@ Future<void> _openSettings(BuildContext context, BleManager manager) async {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: pollCtrl,
-                      decoration: const InputDecoration(
-                        labelText: "상태 조회 주기(초)",
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
                     if (manager.hasRemembered)
                       OutlinedButton(
                         onPressed: () async {

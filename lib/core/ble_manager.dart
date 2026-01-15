@@ -30,7 +30,7 @@ class BleManager extends ChangeNotifier {
   Timer? _statusPollTimer;
   DateTime? _lastScanStart;
   DateTime? _lastRxTime;
-  final Duration _linkTimeout = const Duration(seconds: 12);
+  Duration _linkTimeout = const Duration(seconds: 24);
   int _consecutiveTxFail = 0;
   final int _maxTxFail = 2;
   final int _minRssiForAutoConnect = -80; // dBm 이하일 경우 건너뜀
@@ -52,6 +52,7 @@ class BleManager extends ChangeNotifier {
 
   ExtStatus? lastStatus;
   String lastStatusLine = "";
+  DateTime? get lastRxTime => _lastRxTime;
 
   bool _autoScanLoopEnabled = false;
   bool _autoScanScheduled = false;
@@ -236,6 +237,18 @@ class BleManager extends ChangeNotifier {
     });
 
     await _device?.connect(autoConnect: false);
+    // 연결 직후 RSSI가 약하면 곧바로 안내 후 재시도 유도
+    try {
+      final rssi = await _device?.readRssi() ?? 0;
+      if (rssi < _minRssiForAutoConnect) {
+        statusText = "신호 약함(RSSI ${rssi}dBm): 가까이 이동 후 다시 연결하세요.";
+        await disconnect();
+        await startScan(autoConnect: true);
+        return;
+      }
+    } catch (_) {
+      // 일부 플랫폼에서 readRssi 미지원
+    }
   }
 
   Future<void> _postConnect() async {
@@ -272,6 +285,16 @@ class BleManager extends ChangeNotifier {
     _consecutiveTxFail = 0;
     notifyListeners();
 
+    // 초기 핸드셰이크: 첫 Notify/ACK가 없으면 재연결 유도
+    Future.delayed(const Duration(seconds: 5), () async {
+      if (!connected) return;
+      if (_lastRxTime == null ||
+          DateTime.now().difference(_lastRxTime!) >
+              const Duration(seconds: 4)) {
+        await _handleUnhealthy("수신 없음(초기 핸드셰이크 실패)");
+      }
+    });
+
     await queryStatus();
     await Future.delayed(const Duration(milliseconds: 600));
     await _triggerAutoLowerIfNeeded();
@@ -302,7 +325,8 @@ class BleManager extends ChangeNotifier {
   }
 
   Future<void> queryStatus() async {
-    await _txCmd("0101");
+    final ok = await _txCmd("0101");
+    if (ok) _markRx(); // 응답이 없어도 TX 성공 시 링크를 살렸다고 간주
   }
 
   Future<void> sendUp() async {
@@ -352,6 +376,7 @@ class BleManager extends ChangeNotifier {
       statusText =
           "[TX] $bodyHex via ${_txChar!.uuid.toString().toLowerCase()}";
       _consecutiveTxFail = 0;
+      _markRx(); // TX 성공 시에도 링크 활성으로 간주
       return true;
     } catch (e) {
       statusText = "전송 실패: $e";
