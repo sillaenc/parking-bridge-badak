@@ -84,13 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           body: Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.white, Color(0xFFF4F6FB)],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-            ),
+            color: Colors.white,
             child: RefreshIndicator(
               onRefresh: () => m.startScan(
                 autoConnect: m.hasRemembered,
