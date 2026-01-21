@@ -1,0 +1,644 @@
+openapi: 3.0.3
+info:
+  title: Parking Ingest API
+  version: "0.1.0"
+  description: |
+    라즈베리파이 클라이언트가 이벤트/이미지를 전송하는 중앙 서버용 API.
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+  /v1/event/events:
+    post:
+      summary: 이벤트 생성
+      description: API Key 인증 후 이벤트를 생성하고 event_id를 반환합니다.
+      tags: [event]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventRequest'
+      responses:
+        '200':
+          description: 생성 완료
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateEventResponse'
+        '400':
+          description: 잘못된 요청
+  /v1/event/events/{event_id}/upload:
+    post:
+      summary: 이벤트 이미지 업로드
+      description: multipart/form-data로 이미지를 업로드합니다. 허용 확장자 jpg/png/webp, 최대 1.5MB.
+      tags: [event]
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                device_id:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+            encoding:
+              file:
+                contentType: image/jpeg, image/png, image/webp
+      responses:
+        '200':
+          description: 업로드 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+        '400':
+          description: 잘못된 요청 또는 제한 초과
+        '408':
+          description: 업로드 제한 시간 초과
+  /v1/event/parking/enter:
+    post:
+      summary: 입차 이벤트 기록
+      tags: [event]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParkingEnterRequest'
+      responses:
+        '200':
+          description: 입차 기록 완료
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventIDResponse'
+        '400':
+          description: 잘못된 요청/장치 미등록
+  /v1/event/parking/exit:
+    post:
+      summary: 출차 요청(결제 요청 트리거)
+      tags: [event]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParkingExitRequest'
+      responses:
+        '200':
+          description: 출차 요청 기록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventIDResponse'
+        '400':
+          description: 잘못된 요청/장치 미등록
+  /v1/event/parking/payment_result:
+    post:
+      summary: 결제 결과 수신
+      tags: [event]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentResultRequest'
+      responses:
+        '200':
+          description: 결제 결과 기록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventIDResponse'
+        '400':
+          description: 잘못된 요청/장치 미등록
+  /v1/now/parking/lots:
+    get:
+      summary: 주차장 목록 + 점유 현황
+      tags: [now]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lots:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LotOccupancy'
+  /v1/now/parking/lots/{lot_id}/devices:
+    get:
+      summary: 특정 주차장의 디바이스 상태 조회
+      tags: [now]
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeviceState'
+        '400':
+          description: 잘못된 lot_id
+  /v1/stats/parking/lots/{lot_id}:
+    get:
+      summary: 특정 주차장의 통계 조회
+      tags: [stats]
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: bucket
+          in: query
+          schema:
+            type: string
+            enum: [hour, day, week, month]
+            default: day
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bucket:
+                    type: string
+                  from:
+                    type: string
+                    format: date-time
+                  to:
+                    type: string
+                    format: date-time
+                  stats:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StatRow'
+        '400':
+          description: 잘못된 요청
+  /v1/stats/parking/lots:
+    get:
+      summary: 모든 주차장의 통계 조회
+      tags: [stats]
+      parameters:
+        - name: bucket
+          in: query
+          schema:
+            type: string
+            enum: [hour, day, week, month]
+            default: day
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bucket:
+                    type: string
+                  from:
+                    type: string
+                    format: date-time
+                  to:
+                    type: string
+                    format: date-time
+                  stats:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LotStatRow'
+        '400':
+          description: 잘못된 요청
+  /v1/admin/parking/lots/{lot_id}/pricing:
+    get:
+      summary: 주차장 요금 정책 조회
+      tags: [admin]
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PricingRule'
+        '404':
+          description: 없음
+    put:
+      summary: 주차장 요금 정책 설정/수정
+      tags: [admin]
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PricingRuleUpdate'
+      responses:
+        '200':
+          description: 업데이트 완료
+        '400':
+          description: 잘못된 요청
+        '404':
+          description: 없음
+  /v1/admin/parking/lots:
+    post:
+      summary: 주차장 생성
+      tags: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, address]
+              properties:
+                name:
+                  type: string
+                address:
+                  type: string
+      responses:
+        '200':
+          description: 생성 완료
+  /v1/admin/parking/lots/{lot_id}:
+    put:
+      summary: 주차장 수정
+      tags: [admin]
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, address]
+              properties:
+                name:
+                  type: string
+                address:
+                  type: string
+      responses:
+        '200':
+          description: 수정 완료
+        '404':
+          description: 없음
+    delete:
+      summary: 주차장 삭제
+      tags: [admin]
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 삭제 완료
+        '404':
+          description: 없음
+  /v1/admin/parking/devices:
+    post:
+      summary: 주차장 기기 등록
+      tags: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parking_lot_id, device_code]
+              properties:
+                parking_lot_id:
+                  type: integer
+                device_code:
+                  type: string
+      responses:
+        '200':
+          description: 생성 완료
+  /v1/admin/parking/devices/{device_id}:
+    put:
+      summary: 주차장 기기 수정
+      tags: [admin]
+      parameters:
+        - name: device_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parking_lot_id, device_code]
+              properties:
+                parking_lot_id:
+                  type: integer
+                device_code:
+                  type: string
+      responses:
+        '200':
+          description: 수정 완료
+        '404':
+          description: 없음
+    delete:
+      summary: 주차장 기기 삭제
+      tags: [admin]
+      parameters:
+        - name: device_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 삭제 완료
+        '404':
+          description: 없음
+
+tags:
+  - name: event
+    description: 입출차/결제 등 이벤트 처리
+  - name: now
+    description: 실시간 조회(현황)
+  - name: stats
+    description: 집계 통계
+  - name: admin
+    description: 주차장/기기 관리
+components:
+  schemas:
+    CreateEventRequest:
+      type: object
+      required: [device_id, plate_number, event_time]
+      properties:
+        device_id:
+          type: string
+        plate_number:
+          type: string
+        event_time:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          example: parking_in
+        idempotency_key:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+    CreateEventResponse:
+      type: object
+      properties:
+        event_id:
+          type: integer
+        status:
+          type: string
+          example: accepted
+    UploadResponse:
+      type: object
+      properties:
+        event_id:
+          type: integer
+        device_id:
+          type: string
+        storage_path:
+          type: string
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+        mime_type:
+          type: string
+        ext:
+          type: string
+        status:
+          type: string
+          example: stored
+    LotOccupancy:
+      type: object
+      properties:
+        lot_id:
+          type: integer
+        name:
+          type: string
+        address:
+          type: string
+        total_devices:
+          type: integer
+        occupied_devices:
+          type: integer
+        discounted_devices:
+          type: integer
+    DeviceState:
+      type: object
+      properties:
+        id:
+          type: integer
+        device_code:
+          type: string
+        is_occupied:
+          type: boolean
+        occupied_since:
+          type: string
+          format: date-time
+        plate_number:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        is_discount_car:
+          type: boolean
+        parking_lot_id:
+          type: integer
+        parking_lot_name:
+          type: string
+    StatRow:
+      type: object
+      properties:
+        bucket_start:
+          type: string
+          format: date-time
+        entry_count:
+          type: integer
+        exit_count:
+          type: integer
+        payment_success_count:
+          type: integer
+        payment_fail_count:
+          type: integer
+        discount_count:
+          type: integer
+    LotStatRow:
+      type: object
+      properties:
+        parking_lot_id:
+          type: integer
+        parking_lot_name:
+          type: string
+        bucket_start:
+          type: string
+          format: date-time
+        entry_count:
+          type: integer
+        exit_count:
+          type: integer
+        payment_success_count:
+          type: integer
+        payment_fail_count:
+          type: integer
+        discount_count:
+          type: integer
+    ParkingEnterRequest:
+      type: object
+      required: [device_code, plate_number, event_time]
+      properties:
+        device_code:
+          type: string
+        plate_number:
+          type: string
+        event_time:
+          type: string
+          format: date-time
+        is_discount_car:
+          type: boolean
+        payload:
+          type: object
+          additionalProperties: true
+    ParkingExitRequest:
+      type: object
+      required: [device_code, event_time]
+      properties:
+        device_code:
+          type: string
+        event_time:
+          type: string
+          format: date-time
+        payload:
+          type: object
+          additionalProperties: true
+    PaymentResultRequest:
+      type: object
+      required: [device_code, event_time, success]
+      properties:
+        device_code:
+          type: string
+        event_time:
+          type: string
+          format: date-time
+        success:
+          type: boolean
+        payload:
+          type: object
+          additionalProperties: true
+    EventIDResponse:
+      type: object
+      properties:
+        event_id:
+          type: integer
+        status:
+          type: string
+    PricingRule:
+      type: object
+      properties:
+        parking_lot_id:
+          type: integer
+        base_minutes:
+          type: integer
+        base_price:
+          type: integer
+        step_minutes:
+          type: integer
+        step_price:
+          type: integer
+        daily_max:
+          type: integer
+          nullable: true
+    PricingRuleUpdate:
+      type: object
+      required: [base_minutes, base_price, step_minutes, step_price]
+      properties:
+        base_minutes:
+          type: integer
+        base_price:
+          type: integer
+        step_minutes:
+          type: integer
+        step_price:
+          type: integer
+        daily_max:
+          type: integer
+          nullable: true

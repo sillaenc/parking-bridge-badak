@@ -1,0 +1,21 @@
+# Go build
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+
+# Editor/IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Logs/coverage
+*.log
+*.out
+coverage.*
+
+# Local files
+*.txt
